@@ -21,12 +21,14 @@ export const dashboardEn = {
     newRequests: "New requests",
     ready: "Ready to hand over",
     inProgress: "In progress",
+    queued: "Queued",
   },
   queue: {
     title: "Order queue",
     all: "All orders",
     empty: "All orders are delivered.",
     columns: {
+      queue: "Queue",
       items: "Items",
       status: "Status",
       date: "Date",

@@ -21,12 +21,14 @@ export const dashboardRu = {
     newRequests: "Новые заявки",
     ready: "Готовы, пора отдать",
     inProgress: "В работе",
+    queued: "В очереди",
   },
   queue: {
     title: "Очередь заказов",
     all: "Все заказы",
     empty: "Все заказы отданы.",
     columns: {
+      queue: "Очередь",
       items: "Позиции",
       status: "Статус",
       date: "Дата",

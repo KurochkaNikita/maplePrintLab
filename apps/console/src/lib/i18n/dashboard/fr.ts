@@ -21,12 +21,14 @@ export const dashboardFr = {
     newRequests: "Nouvelles demandes",
     ready: "Prêtes à remettre",
     inProgress: "En cours",
+    queued: "En file d’attente",
   },
   queue: {
     title: "File des commandes",
     all: "Toutes les commandes",
     empty: "Toutes les commandes sont remises.",
     columns: {
+      queue: "File",
       items: "Articles",
       status: "Statut",
       date: "Date",
