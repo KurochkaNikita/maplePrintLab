@@ -57,6 +57,9 @@ export type SaveResult =
 
 export type DeleteResult = { ok: true } | { ok: false; formError: FormErrorKind };
 
+/** Result of moving an order in the print queue or taking it into work. */
+export type QueueResult = { ok: true } | { ok: false; formError: FormErrorKind };
+
 /** Result of changing a pick-list entry. */
 export type OptionResult = { ok: true } | { ok: false; error: "required" | "tooLong" | "taken" | "inUse" | "notFound" | "forbidden" | "unknown"; max?: number };
 

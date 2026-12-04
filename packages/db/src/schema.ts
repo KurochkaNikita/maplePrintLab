@@ -223,6 +223,8 @@ export const orders = pgTable(
     note: text("note").notNull().default(""),
     /** Null while no status is chosen. */
     status: orderStatus("status"),
+    /** Sort key of the print queue, lowest first; null unless the status is "queued". Gaps are allowed. */
+    queuePosition: integer("queue_position"),
     ...timestamps,
   },
   (t) => [index("orders_ordered_on_idx").on(t.orderedOn)],

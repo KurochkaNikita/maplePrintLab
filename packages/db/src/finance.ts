@@ -1,6 +1,7 @@
-import { and, asc, count, desc, eq, gte, isNull, lte, max, ne, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, isNull, lte, max, ne, or, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import type { Db } from "./client";
+import { queueEnd, queueNumber, statusGroupSize } from "./order-queue";
 import { isUniqueViolation } from "./products";
 import {
   expenses,
@@ -177,6 +178,8 @@ export type OrderListItem = {
   orderedOn: string;
   channelName: string;
   status: OrderStatus | null;
+  /** Place in the print queue counted from 1, and the queue length; null unless the order is queued. */
+  queue: { position: number; length: number } | null;
   note: string;
   /** Line descriptions joined with commas. */
   summary: string;
@@ -194,26 +197,19 @@ export function clampPage(total: number, page: number, pageSize: number) {
   return { pageCount, current: Math.min(Math.max(1, Math.floor(page) || 1), pageCount) };
 }
 
-/** Queue position of a status: ready but not handed over comes first, then work in progress, then delivered. */
-const statusRank = sql`case ${orders.status} when 'done' then 0 when 'in_progress' then 1 when 'delivered' then 2 end`;
+/** Rank of a status group: ready to hand over, then being made, then waiting to be printed, then delivered. */
+const statusRank = sql`case ${orders.status} when 'done' then 0 when 'in_progress' then 1 when 'queued' then 2 when 'delivered' then 3 end`;
 
-/**
- * Orders grouped by status, newest first inside a group. `statusDir: "desc"` reverses the groups only;
- * orders without a status come last either way.
- */
-export async function listOrders(
-  db: Db,
-  { page = 1, pageSize = 20, statusDir = "asc" }: { page?: number; pageSize?: number; statusDir?: "asc" | "desc" } = {},
-): Promise<Page<OrderListItem>> {
-  const [{ total }] = await db.select({ total: count() }).from(orders);
-  const { pageCount, current } = clampPage(total, page, pageSize);
-
-  const rows = await db
+/** Rows of an order list: one per order, with its lines summed up. */
+function selectOrderList(db: Db) {
+  return db
     .select({
       id: orders.id,
       orderedOn: orders.orderedOn,
       channelName: financeOptions.name,
       status: orders.status,
+      queueNumber,
+      statusGroupSize,
       note: orders.note,
       summary: sql<string>`coalesce(string_agg(${orderItems.description}, ', ' order by ${orderItems.id}), '')`,
       revenue: sql<string>`coalesce(sum(${lineRevenue}), 0)`,
@@ -222,21 +218,51 @@ export async function listOrders(
     .from(orders)
     .innerJoin(financeOptions, eq(financeOptions.id, orders.channelId))
     .leftJoin(orderItems, eq(orderItems.orderId, orders.id))
+    .$dynamic();
+}
+
+type OrderListRow = Awaited<ReturnType<typeof selectOrderList>>[number];
+
+function toOrderListItem({ queueNumber: position, statusGroupSize: length, revenue, cost, ...row }: OrderListRow): OrderListItem {
+  return { ...row, queue: position === null ? null : { position, length }, revenue: money(revenue), cost: money(cost) };
+}
+
+/** Sorting inside the status groups: the queue by its own order, everything else newest first. */
+const withinGroup = [sql`${queueNumber} asc nulls last`, desc(orders.orderedOn), desc(orders.createdAt)];
+
+/** Orders that still need work: being made, or waiting in the print queue. */
+const isActive = inArray(orders.status, ["in_progress", "queued"]);
+/** The rest: ready, delivered, and old orders without a status. */
+const isFinished = or(isNull(orders.status), inArray(orders.status, ["done", "delivered"]));
+
+/** All active orders, never paged so that the whole queue can be reordered: in progress first, then the queue in print order. */
+export async function listActiveOrders(db: Db): Promise<OrderListItem[]> {
+  const rows = await selectOrderList(db)
+    .where(isActive)
     .groupBy(orders.id, financeOptions.name)
-    .orderBy(
-      statusDir === "desc" ? sql`${statusRank} desc nulls last` : sql`${statusRank} asc nulls last`,
-      desc(orders.orderedOn),
-      desc(orders.createdAt),
-    )
+    .orderBy(sql`${statusRank} asc`, ...withinGroup);
+  return rows.map(toOrderListItem);
+}
+
+/**
+ * Finished orders grouped by status (ready, then delivered), newest first inside a group. `statusDir: "desc"` reverses
+ * the groups only; orders without a status come last either way.
+ */
+export async function listFinishedOrders(
+  db: Db,
+  { page = 1, pageSize = 20, statusDir = "asc" }: { page?: number; pageSize?: number; statusDir?: "asc" | "desc" } = {},
+): Promise<Page<OrderListItem>> {
+  const [{ total }] = await db.select({ total: count() }).from(orders).where(isFinished);
+  const { pageCount, current } = clampPage(total, page, pageSize);
+
+  const rows = await selectOrderList(db)
+    .where(isFinished)
+    .groupBy(orders.id, financeOptions.name)
+    .orderBy(statusDir === "desc" ? sql`${statusRank} desc nulls last` : sql`${statusRank} asc nulls last`, ...withinGroup)
     .limit(pageSize)
     .offset((current - 1) * pageSize);
 
-  return {
-    items: rows.map((r) => ({ ...r, revenue: money(r.revenue), cost: money(r.cost) })),
-    total,
-    page: current,
-    pageCount,
-  };
+  return { items: rows.map(toOrderListItem), total, page: current, pageCount };
 }
 
 export async function findOrder(db: Db, id: string): Promise<OrderRecord | null> {
@@ -267,8 +293,9 @@ function itemRows(orderId: string, input: OrderInput) {
 /** The order and its lines in one atomic batch; the id is generated here so the lines can point at it. */
 export async function createOrder(db: Db, input: OrderInput, fromRequestId?: string): Promise<string> {
   const id = crypto.randomUUID();
+  const queuePosition = input.status === "queued" ? queueEnd : null;
   await runBatch(db, [
-    db.insert(orders).values({ id, orderedOn: input.orderedOn, channelId: input.channelId, status: input.status, note: input.note }),
+    db.insert(orders).values({ id, orderedOn: input.orderedOn, channelId: input.channelId, status: input.status, queuePosition, note: input.note }),
     db.insert(orderItems).values(itemRows(id, input)),
     // Converting an enquiry: link it and close it in the same batch, only if it was not converted before.
     ...(fromRequestId
@@ -285,12 +312,14 @@ export async function createOrder(db: Db, input: OrderInput, fromRequestId?: str
 
 /** Returns false when the order does not exist. */
 export async function updateOrder(db: Db, id: string, input: OrderInput): Promise<boolean> {
-  const [current] = await db.select({ id: orders.id }).from(orders).where(eq(orders.id, id)).limit(1);
+  const [current] = await db.select({ status: orders.status }).from(orders).where(eq(orders.id, id)).limit(1);
   if (!current) return false;
+  // An order that stays queued keeps its place (`undefined` leaves the column alone); one that joins goes to the end.
+  const queuePosition = input.status !== "queued" ? null : current.status === "queued" ? undefined : queueEnd;
   await runBatch(db, [
     db
       .update(orders)
-      .set({ orderedOn: input.orderedOn, channelId: input.channelId, status: input.status, note: input.note, updatedAt: new Date() })
+      .set({ orderedOn: input.orderedOn, channelId: input.channelId, status: input.status, queuePosition, note: input.note, updatedAt: new Date() })
       .where(eq(orders.id, id)),
     db.delete(orderItems).where(eq(orderItems.orderId, id)),
     db.insert(orderItems).values(itemRows(id, input)),
@@ -303,36 +332,23 @@ export async function deleteOrder(db: Db, id: string): Promise<boolean> {
   return deleted.length > 0;
 }
 
-/** Orders not handed over yet, in the same order as the orders list: ready first, newest first inside a status. */
-export async function listOpenOrders(db: Db, limit = 7): Promise<OrderListItem[]> {
-  const rows = await db
-    .select({
-      id: orders.id,
-      orderedOn: orders.orderedOn,
-      channelName: financeOptions.name,
-      status: orders.status,
-      note: orders.note,
-      summary: sql<string>`coalesce(string_agg(${orderItems.description}, ', ' order by ${orderItems.id}), '')`,
-      revenue: sql<string>`coalesce(sum(${lineRevenue}), 0)`,
-      cost: sql<string>`coalesce(sum(${lineCost}), 0)`,
-    })
-    .from(orders)
-    .innerJoin(financeOptions, eq(financeOptions.id, orders.channelId))
-    .leftJoin(orderItems, eq(orderItems.orderId, orders.id))
+/** Orders not handed over yet, in the same order as the orders list. */
+export async function listOpenOrders(db: Db, limit = 10): Promise<OrderListItem[]> {
+  const rows = await selectOrderList(db)
     .where(isUnpaid)
     .groupBy(orders.id, financeOptions.name)
-    .orderBy(sql`${statusRank} asc nulls last`, desc(orders.orderedOn), desc(orders.createdAt))
+    .orderBy(sql`${statusRank} asc nulls last`, ...withinGroup)
     .limit(limit);
-  return rows.map((r) => ({ ...r, revenue: money(r.revenue), cost: money(r.cost) }));
+  return rows.map(toOrderListItem);
 }
 
-export type OrderStageCounts = { done: number; inProgress: number };
+export type OrderStageCounts = { done: number; inProgress: number; queued: number };
 
-/** How many orders wait to be handed over and how many are being made, over all time. */
+/** How many orders wait to be handed over, are being made and wait to be printed, over all time. */
 export async function countOrderStages(db: Db): Promise<OrderStageCounts> {
   const rows = await db.select({ status: orders.status, total: count() }).from(orders).groupBy(orders.status);
   const totalOf = (status: OrderStatus) => rows.find((r) => r.status === status)?.total ?? 0;
-  return { done: totalOf("done"), inProgress: totalOf("in_progress") };
+  return { done: totalOf("done"), inProgress: totalOf("in_progress"), queued: totalOf("queued") };
 }
 
 export type PopularItem = { description: string; quantity: number };

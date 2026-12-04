@@ -10,11 +10,11 @@ export interface AttentionBlockProps {
   stages: OrderStageCounts;
 }
 
-/** What waits for us: new enquiries, orders to hand over and orders being made. */
+/** What waits for us: new enquiries, orders to hand over, orders being made and orders waiting to be printed. */
 export function AttentionBlock({ t, newRequests, stages }: AttentionBlockProps) {
   return (
     <DashboardSection id="attention-heading" title={t.title}>
-      <ul className="grid gap-4 sm:grid-cols-3">
+      <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <li>
           <CounterCard label={t.newRequests} value={newRequests} href={requestsHref("new")} />
         </li>
@@ -23,6 +23,9 @@ export function AttentionBlock({ t, newRequests, stages }: AttentionBlockProps) 
         </li>
         <li>
           <CounterCard label={t.inProgress} value={stages.inProgress} />
+        </li>
+        <li>
+          <CounterCard label={t.queued} value={stages.queued} />
         </li>
       </ul>
     </DashboardSection>

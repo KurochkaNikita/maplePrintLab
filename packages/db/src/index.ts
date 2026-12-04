@@ -6,6 +6,7 @@ export * from "./products";
 export * from "./categories";
 export * from "./storefront";
 export * from "./finance";
+export { moveQueuedOrder, startQueuedOrder } from "./order-queue";
 export * from "./collections";
 export * from "./order-requests";
 export * from "./order-request-validation";

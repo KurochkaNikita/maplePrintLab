@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import Link from "next/link";
+import DataTableRow, { type DataTableRowAttributes } from "@/components/DataTableRow";
 import SortHeaderLink from "@/components/SortHeaderLink";
 
 export interface DataTableColumn<T> {
@@ -34,6 +34,8 @@ export interface DataTableProps<T> {
   getRowKey: (row: T) => string | number;
   /** Makes every row clickable: the row-header cell becomes a link to this URL. */
   getRowHref?: (row: T) => string;
+  /** Extra attributes of a row, e.g. a class for a highlight or a `data-` marker. */
+  getRowProps?: (row: T) => DataTableRowAttributes | undefined;
   /** Below this width the table scrolls sideways instead of squeezing. */
   minWidthClassName?: string;
 }
@@ -45,6 +47,7 @@ export function DataTable<T>({
   rows,
   getRowKey,
   getRowHref,
+  getRowProps,
   minWidthClassName = "min-w-[44rem]",
 }: DataTableProps<T>) {
   return (
@@ -76,32 +79,7 @@ export function DataTable<T>({
         </thead>
         <tbody className="divide-y divide-line text-ink">
           {rows.map((row) => (
-            // `relative` anchors the stretched link of the row-header cell.
-            <tr
-              key={getRowKey(row)}
-              className="relative transition-colors focus-within:bg-filament/70 hover:bg-filament/70"
-            >
-              {columns.map((column) =>
-                column.rowHeader ? (
-                  <th key={column.id} scope="row" className={`px-4 py-1 font-medium ${column.className ?? ""}`.trim()}>
-                    {getRowHref ? (
-                      <Link
-                        href={getRowHref(row)}
-                        className="inline-flex min-h-11 items-center font-semibold text-charcoal underline-offset-4 after:absolute after:inset-0 after:content-[''] hover:text-amber-deep hover:underline"
-                      >
-                        {column.cell(row)}
-                      </Link>
-                    ) : (
-                      column.cell(row)
-                    )}
-                  </th>
-                ) : (
-                  <td key={column.id} className={`px-4 py-3 ${column.className ?? ""}`.trim()}>
-                    {column.cell(row)}
-                  </td>
-                ),
-              )}
-            </tr>
+            <DataTableRow key={getRowKey(row)} row={row} columns={columns} href={getRowHref?.(row)} attributes={getRowProps?.(row)} />
           ))}
         </tbody>
       </table>

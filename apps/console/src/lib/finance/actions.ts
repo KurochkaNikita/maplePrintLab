@@ -10,17 +10,21 @@ import {
   deleteOrder as removeOrder,
   financeOptionExists,
   findOrderRequest,
+  moveQueuedOrder as writeQueueMove,
   productExists,
   renameFinanceOption,
+  startQueuedOrder as writeQueueStart,
   updateExpense as writeExpense,
   updateOrder as writeOrder,
   type FinanceOptionKind,
 } from "@maple-print-lab/db";
+import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/lib/auth/server";
 import {
   OPTION_NAME_MAX,
   type DeleteResult,
   type ExpenseFormValues,
+  type QueueResult,
   type OptionResult,
   type OrderFormValues,
   type SaveResult,
@@ -98,6 +102,33 @@ export async function deleteOrder(id: string): Promise<DeleteResult> {
     console.error("deleteOrder failed", e);
     return { ok: false, formError: "unknown" };
   }
+}
+
+// ---- Print queue -----------------------------------------------------------
+
+/** Runs one change of the queue and refreshes the pages that show it. */
+async function changeQueue(id: string, change: () => Promise<boolean>): Promise<QueueResult> {
+  if (!(await allowed())) return { ok: false, formError: "forbidden" };
+  if (!isUuid(id)) return { ok: false, formError: "notFound" };
+  try {
+    if (!(await change())) return { ok: false, formError: "notFound" };
+    revalidatePath("/orders");
+    revalidatePath("/");
+    return { ok: true };
+  } catch (e) {
+    console.error("changeQueue failed", e);
+    return { ok: false, formError: "unknown" };
+  }
+}
+
+/** `position`: the place in the queue to put the order at, counted from 1. */
+export async function moveQueuedOrder(id: string, position: number): Promise<QueueResult> {
+  if (!isRowId(position)) return { ok: false, formError: "unknown" };
+  return changeQueue(id, () => writeQueueMove(createDb(), id, position));
+}
+
+export async function startQueuedOrder(id: string): Promise<QueueResult> {
+  return changeQueue(id, () => writeQueueStart(createDb(), id));
 }
 
 // ---- Expenses --------------------------------------------------------------
