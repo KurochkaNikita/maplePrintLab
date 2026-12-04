@@ -1,7 +1,7 @@
 import type { OrderListItem } from "@maple-print-lab/db";
 import DataTable, { type DataTableColumn } from "@/components/DataTable";
 import DashboardSection from "@/components/dashboard/DashboardSection";
-import QueueStatusCell from "@/components/orders/QueueStatusCell";
+import OrderStatusIcon from "@/components/orders/OrderStatusIcon";
 import { daysSince } from "@/lib/dashboard/stats";
 import { formatDate, formatMoney } from "@/lib/finance/format";
 import { format, type Dictionary, type Locale } from "@/lib/i18n";
@@ -26,11 +26,7 @@ export function OrderQueue({ t, statusLabels, locale, orders, today }: OrderQueu
   const columns: DataTableColumn<OrderListItem>[] = [
     { id: "queue", header: t.columns.queue, className: "font-semibold tabular-nums text-charcoal", cell: (o) => o.queue?.position },
     { id: "items", header: t.columns.items, rowHeader: true, cell: (o) => o.summary || "—" },
-    {
-      id: "status",
-      header: t.columns.status,
-      cell: (o) => o.status && <QueueStatusCell orderId={o.id} orderName={o.summary} status={o.status} label={statusLabels[o.status]} next={o.queue?.position === 1} />,
-    },
+    { id: "status", header: t.columns.status, cell: (o) => o.status && <OrderStatusIcon status={o.status} label={statusLabels[o.status]} /> },
     { id: "date", header: t.columns.date, className: nowrap, cell: (o) => formatDate(o.orderedOn, locale) },
     { id: "waiting", header: t.columns.waiting, className: nowrap, cell: (o) => waiting(o.orderedOn) },
     { id: "amount", header: t.columns.amount, className: `text-right ${nowrap}`, headerClassName: "text-right", cell: (o) => formatMoney(o.revenue, locale) },

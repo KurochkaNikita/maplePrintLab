@@ -29,5 +29,5 @@ export type PrinterProfile = {
 
 export const PRINTERS: Record<PrinterId, PrinterProfile> = {
   a2l: { name: "Bambu Lab A2L", watts: 145, price: 700, lifetimeHours: 5000, consumablesPerHour: 0.1 },
-  x2d: { name: "Bambu Lab X2D", watts: 200, price: 900, lifetimeHours: 5000, consumablesPerHour: 0.15 },
+  x2d: { name: "Bambu Lab X2D", watts: 200, price: 900, lifetimeHours: 5000, consumablesPerHour: 0.22 },
 };
