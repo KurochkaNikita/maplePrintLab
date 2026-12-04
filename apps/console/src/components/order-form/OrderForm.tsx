@@ -73,6 +73,7 @@ export function OrderForm({ target, initialValues, channels, products, actions }
           id={fieldId("of", "status")}
           label={t.statusLabel}
           required
+          hint={t.statusHint}
           error={err("status")}
           value={values.status}
           onChange={(v) => change({ ...values, status: v }, "status")}
