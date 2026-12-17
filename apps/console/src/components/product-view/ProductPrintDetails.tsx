@@ -28,9 +28,6 @@ export function ProductPrintDetails({ t, locale, job }: ProductPrintDetailsProps
         </li>
       ))}
       <li className="font-medium text-charcoal">
-        {t.minimum}: {formatMoney(prices.minimum, locale)}
-      </li>
-      <li className="font-medium text-charcoal">
         {t.recommended}: {formatMoney(prices.recommended, locale)}
       </li>
     </ul>

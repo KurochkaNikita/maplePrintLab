@@ -2,6 +2,7 @@ import type { ProductRecord } from "@maple-print-lab/db";
 import Link from "next/link";
 import { formatMoney } from "@/lib/finance/format";
 import { format, type Dictionary, type Locale } from "@/lib/i18n";
+import { suggestedPrices } from "@/lib/print-cost/calc";
 import { basePrice, unitMargin } from "@/lib/products/margin";
 import InfoRow from "./InfoRow";
 import PriceTiersTable from "./PriceTiersTable";
@@ -17,11 +18,12 @@ export interface ProductInfoCardProps {
 
 const join = (values: readonly number[]) => values.join(" × ");
 
-/** Price, cost, margin per piece, size, collections and the last change. Read-only: copy and SEO live in the editor. */
+/** Price, cost, minimum selling price, margin per piece, size, collections and the last change. Read-only: copy and SEO live in the editor. */
 export function ProductInfoCard({ t, printCost, locale, product, collectionTitles }: ProductInfoCardProps) {
   const money = (amount: number) => formatMoney(amount, locale);
   const base = basePrice(product);
   const margin = unitMargin(product);
+  const cost = Number(product.costAmount ?? 0);
   const percent = (value: number) => new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 1 }).format(value / 100);
   const updated = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(product.updatedAt);
   const tiers = product.priceTiers;
@@ -52,6 +54,7 @@ export function ProductInfoCard({ t, printCost, locale, product, collectionTitle
           )}
           {product.printJob && <ProductPrintDetails t={printCost} locale={locale} job={product.printJob} />}
         </InfoRow>
+        {cost > 0 && <InfoRow label={printCost.minimum}>{money(suggestedPrices(cost).minimum)}</InfoRow>}
         <InfoRow label={t.margin}>
           {margin ? (
             <>
